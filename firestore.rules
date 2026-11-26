@@ -1,0 +1,151 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isGroupMember(groupId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/groupMembers/$(groupId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/groupMembers/$(groupId + '_' + request.auth.uid)).data.status == 'active';
+    }
+    function getGroupRole(groupId) {
+      return get(/databases/$(database)/documents/groupMembers/$(groupId + '_' + request.auth.uid)).data.role;
+    }
+    function isGroupAdminOrOwner(groupId) {
+      return isGroupMember(groupId) && (getGroupRole(groupId) in ['owner', 'admin']);
+    }
+    function isGroupOwner(groupId) {
+      return isGroupMember(groupId) && getGroupRole(groupId) == 'owner';
+    }
+
+    // ---------- Users (শুধু নিজের প্রোফাইল) ----------
+    match /users/{userId} {
+      allow read, create, update: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    // ---------- Personal collections (কঠোর ইউজার আইসোলেশন) ----------
+    match /{collection}/{docId} {
+      allow read: if isSignedIn()
+        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
+                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
+        && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
+                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
+        && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
+                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if isSignedIn()
+        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
+                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
+        && resource.data.userId == request.auth.uid;
+    }
+
+    // ---------- Notifications ----------
+    match /notifications/{notifId} {
+      allow read: if isSignedIn() && (resource == null || resource.data.recipientId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.read == false;
+      allow update: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+    }
+
+    // ---------- Invite codes (কোড জানলে শুধু একটি ডকুমেন্ট পড়া যায়, লিস্ট করা যায় না) ----------
+    match /groupInvites/{code} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ---------- Groups ----------
+    match /groups/{groupId} {
+      allow read: if isGroupMember(groupId);
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isGroupAdminOrOwner(groupId)
+        && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if false; // গ্রুপ কখনো হার্ড ডিলিট হবে না
+    }
+
+    // ---------- Group Members (Composite ID: groupId_userId) ----------
+    match /groupMembers/{memberDocId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && memberDocId == request.resource.data.groupId + '_' + request.auth.uid
+        && request.resource.data.status == 'active'
+        && (
+          (request.resource.data.role == 'owner'
+            && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == request.auth.uid)
+          ||
+          (request.resource.data.role == 'member'
+            && get(/databases/$(database)/documents/groupInvites/$(request.resource.data.joinCode)).data.groupId == request.resource.data.groupId)
+        );
+      allow update: if isSignedIn() && (
+        isGroupOwner(resource.data.groupId)
+        ||
+        (isGroupAdminOrOwner(resource.data.groupId)
+          && resource.data.role == 'member'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
+        ||
+        (resource.data.userId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'joinedAt', 'leftAt', 'name', 'photoURL'])
+          && (request.resource.data.status == 'left' || resource.data.status == 'left'))
+      );
+      allow delete: if false; // সদস্যপদের ইতিহাস সংরক্ষিত (left/removed)
+    }
+
+    // ---------- Permanent Group Ledger (APPEND-ONLY) ----------
+    match /groupTransactions/{txId} {
+      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
+      allow create: if isGroupMember(request.resource.data.groupId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.type in ['deposit', 'expense']
+        && request.resource.data.status == 'active'
+        && request.resource.data.amount > 0;
+      allow update: if isGroupAdminOrOwner(resource.data.groupId)
+        && request.resource.data.groupId == resource.data.groupId;
+      allow delete: if false; // গ্রুপের আর্থিক রেকর্ড কখনো ডিলিট নয়
+    }
+
+    match /groupEditRequests/{reqId} {
+      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
+      allow create: if isGroupMember(request.resource.data.groupId)
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isGroupAdminOrOwner(resource.data.groupId);
+      allow delete: if false;
+    }
+
+    match /groupReversals/{revId} {
+      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
+      allow create: if isGroupAdminOrOwner(request.resource.data.groupId);
+      allow update, delete: if false; // Immutable
+    }
+
+    match /groupSettlements/{settleId} {
+      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
+      allow create: if isGroupMember(request.resource.data.groupId)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if false; // Immutable
+    }
+
+    match /activityLogs/{logId} {
+      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
+      allow create: if isGroupMember(request.resource.data.groupId)
+        && request.resource.data.performedBy == request.auth.uid;
+      allow update, delete: if false; // Immutable audit trail
+    }
+  }
+}
