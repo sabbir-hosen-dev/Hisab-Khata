@@ -21,3 +21,4 @@ React + Vite + Tailwind + Firebase (Spark/Free) + ImgBB দিয়ে তৈ�
 - `VITE_` কী (ImgBB সহ) ব্রাউজারে প্রকাশ্য — সংবেদনশীল ডকুমেন্ট আপলোড করবেন না।
 - ধার-দেনার পরিশোধ ব্যক্তিগত ব্যালেন্সে স্বয়ংক্রিয়ভাবে যুক্ত হয় না।
 # Hisab-Khata
+# Hisab-Khata
