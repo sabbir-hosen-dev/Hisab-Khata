@@ -1,44 +1,47 @@
+const E = (id, name, group, icon) => ({ id, name, group, icon, type: 'expense' })
 export const EXPENSE_CATEGORIES = [
-  // দৈনিক খরচ
-  { id: 'food', name: 'খাবার', group: 'দৈনিক খরচ' },
-  { id: 'bazar', name: 'বাজার', group: 'দৈনিক খরচ' },
-  { id: 'groceries', name: 'মুদি সদাই', group: 'দৈনিক খরচ' },
-  { id: 'snacks', name: 'নাস্তা', group: 'দৈনিক খরচ' },
-  { id: 'tea_coffee', name: 'চা/কফি', group: 'দৈনিক খরচ' },
-  { id: 'water', name: 'পানি', group: 'দৈনিক খরচ' },
-  { id: 'mobile_recharge', name: 'মোবাইল রিচার্জ', group: 'দৈনিক খরচ' },
-  { id: 'internet', name: 'ইন্টারনেট', group: 'দৈনিক খরচ' },
-  { id: 'transport', name: 'যাতায়াত/ভাড়া', group: 'দৈনিক খরচ' },
-  // বাসা ও পরিবার
-  { id: 'house_rent', name: 'বাসাভাড়া', group: 'বাসা ও পরিবার' },
-  { id: 'electricity', name: 'বিদ্যুৎ বিল', group: 'বাসা ও পরিবার' },
-  { id: 'gas_water_bill', name: 'গ্যাস ও পানির বিল', group: 'বাসা ও পরিবার' },
-  { id: 'family', name: 'পরিবারের খরচ', group: 'বাসা ও পরিবার' },
-  { id: 'medical', name: 'চিকিৎসা ও ওষুধ', group: 'বাসা ও পরিবার' },
-  { id: 'education', name: 'শিক্ষা', group: 'বাসা ও পরিবার' },
-  // ব্যক্তিগত
-  { id: 'shopping', name: 'ব্যক্তিগত কেনাকাটা', group: 'ব্যক্তিগত' },
-  { id: 'entertainment', name: 'বিনোদন ও ভ্রমণ', group: 'ব্যক্তিগত' },
-  { id: 'gift_charity', name: 'উপহার ও দান', group: 'ব্যক্তিগত' },
-  { id: 'emergency', name: 'জরুরি খরচ', group: 'ব্যক্তিগত' },
-  { id: 'other_expense', name: 'অন্যান্য', group: 'ব্যক্তিগত' },
-];
-
+  E('food', 'খাবার', 'দৈনন্দিন', 'Utensils'),
+  E('bazar', 'বাজার', 'দৈনন্দিন', 'ShoppingBasket'),
+  E('groceries', 'সদাই', 'দৈনন্দিন', 'ShoppingBag'),
+  E('snacks', 'নাস্তা', 'দৈনন্দিন', 'Cookie'),
+  E('tea', 'চা', 'দৈনন্দিন', 'Coffee'),
+  E('coffee', 'কফি', 'দৈনন্দিন', 'Coffee'),
+  E('water', 'পানি', 'দৈনন্দিন', 'Droplets'),
+  E('recharge', 'মোবাইল রিচার্জ', 'দৈনন্দিন', 'Smartphone'),
+  E('internet', 'ইন্টারনেট', 'দৈনন্দিন', 'Wifi'),
+  E('bus', 'বাস ভাড়া', 'দৈনন্দিন', 'Bus'),
+  E('car', 'গাড়ি ভাড়া', 'দৈনন্দিন', 'Car'),
+  E('rickshaw', 'রিকশা', 'দৈনন্দিন', 'Car'),
+  E('transport', 'যাতায়াত', 'দৈনন্দিন', 'Bus'),
+  E('parking', 'পার্কিং', 'দৈনন্দিন', 'ParkingCircle'),
+  E('rent', 'বাসা ভাড়া', 'বাসা ও পরিবার', 'Home'),
+  E('electricity', 'বিদ্যুৎ বিল', 'বাসা ও পরিবার', 'Zap'),
+  E('gas', 'গ্যাস বিল', 'বাসা ও পরিবার', 'Flame'),
+  E('waterbill', 'পানির বিল', 'বাসা ও পরিবার', 'Droplets'),
+  E('family', 'পরিবারের খরচ', 'বাসা ও পরিবার', 'Users'),
+  E('medical', 'চিকিৎসা', 'বাসা ও পরিবার', 'HeartPulse'),
+  E('medicine', 'ওষুধ', 'বাসা ও পরিবার', 'Pill'),
+  E('education', 'শিক্ষা', 'বাসা ও পরিবার', 'GraduationCap'),
+  E('clothes', 'পোশাক', 'বাসা ও পরিবার', 'Shirt'),
+  E('household', 'বাসার জিনিসপত্র', 'বাসা ও পরিবার', 'Home'),
+  E('shopping', 'ব্যক্তিগত কেনাকাটা', 'ব্যক্তিগত', 'Tag'),
+  E('entertainment', 'বিনোদন', 'ব্যক্তিগত', 'Film'),
+  E('travel', 'ভ্রমণ', 'ব্যক্তিগত', 'Plane'),
+  E('gift', 'উপহার', 'ব্যক্তিগত', 'Gift'),
+  E('charity', 'দান', 'ব্যক্তিগত', 'HandHeart'),
+  E('emergency', 'জরুরি খরচ', 'ব্যক্তিগত', 'AlertCircle'),
+  E('other_expense', 'অন্যান্য', 'ব্যক্তিগত', 'MoreHorizontal'),
+]
+const I = (id, name, icon) => ({ id, name, icon, type: 'income', group: 'আয়' })
 export const INCOME_CATEGORIES = [
-  { id: 'salary', name: 'বেতন (Salary)' },
-  { id: 'business', name: 'ব্যবসা' },
-  { id: 'freelance', name: 'ফ্রিল্যান্স' },
-  { id: 'allowance', name: 'হাতখরচ / বোনাস' },
-  { id: 'profit', name: 'লভ্যাংশ' },
-  { id: 'other_income', name: 'অন্যান্য আয়' },
-];
-
-export const PAYMENT_METHODS = [
-  'নগদ (Cash)',
-  'বিকাশ (bKash)',
-  'নগদ (Nagad)',
-  'রকেট (Rocket)',
-  'ব্যাংক (Bank)',
-  'কার্ড (Card)',
-  'অন্যান্য',
-];
+  I('salary', 'বেতন', 'Briefcase'),
+  I('business', 'ব্যবসা', 'Store'),
+  I('freelance', 'ফ্রিল্যান্স', 'Laptop'),
+  I('bonus', 'বোনাস / হাতখরচ', 'Coins'),
+  I('profit', 'লভ্যাংশ', 'TrendingUp'),
+  I('gift_income', 'উপহার', 'Gift'),
+  I('other_income', 'অন্যান্য আয়', 'PlusCircle'),
+]
+export const CUSTOM_ICON_NAMES = ['Tag', 'Utensils', 'ShoppingBag', 'Car', 'Home', 'Film', 'Book', 'Music', 'Wrench', 'Fuel', 'Gift', 'Briefcase', 'Coins', 'Store']
+export const PAYMENT_METHODS = ['Cash', 'bKash', 'Nagad', 'Rocket', 'Bank', 'Card', 'Other']
+export const CURRENCIES = { BDT: '৳', USD: '$', INR: '₹', EUR: '€', GBP: '£', SAR: 'SAR ' }

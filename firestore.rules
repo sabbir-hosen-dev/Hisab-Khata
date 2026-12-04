@@ -2,150 +2,208 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-    function isGroupMember(groupId) {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/groupMembers/$(groupId + '_' + request.auth.uid))
-        && get(/databases/$(database)/documents/groupMembers/$(groupId + '_' + request.auth.uid)).data.status == 'active';
-    }
-    function getGroupRole(groupId) {
-      return get(/databases/$(database)/documents/groupMembers/$(groupId + '_' + request.auth.uid)).data.role;
-    }
-    function isGroupAdminOrOwner(groupId) {
-      return isGroupMember(groupId) && (getGroupRole(groupId) in ['owner', 'admin']);
-    }
-    function isGroupOwner(groupId) {
-      return isGroupMember(groupId) && getGroupRole(groupId) == 'owner';
-    }
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function isSelf(id) { return signedIn() && uid() == id; }
+    function memberPath(gid, u) { return /databases/$(database)/documents/groupMembers/$(gid + '_' + u); }
+    function isMember(gid) { return signedIn() && exists(memberPath(gid, uid())) && get(memberPath(gid, uid())).data.status == 'active'; }
+    function roleOf(gid) { return get(memberPath(gid, uid())).data.role; }
+    function isAdmin(gid) { return isMember(gid) && roleOf(gid) in ['owner', 'admin']; }
+    function isOwner(gid) { return isMember(gid) && roleOf(gid) == 'owner'; }
+    function groupActive(gid) { return get(/databases/$(database)/documents/groups/$(gid)).data.status == 'active'; }
+    function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function validAmount(a) { return a is number && a > 0 && a < 10000000000; }
 
-    // ---------- Users (শুধু নিজের প্রোফাইল) ----------
+    // ---------- users ----------
     match /users/{userId} {
-      allow read, create, update: if isOwner(userId);
+      allow read: if signedIn();
+      allow create, update: if isSelf(userId) && request.resource.data.userId == userId;
       allow delete: if false;
     }
 
-    // ---------- Personal collections (কঠোর ইউজার আইসোলেশন) ----------
-    match /{collection}/{docId} {
-      allow read: if isSignedIn()
-        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
-                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
-        && (resource == null || resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn()
-        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
-                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
-        && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn()
-        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
-                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.userId == request.auth.uid;
-      allow delete: if isSignedIn()
-        && collection in ['personalTransactions', 'personalTransactionArchives', 'categories',
-                          'debts', 'debtPayments', 'budgets', 'savingsGoals', 'recurringTransactions']
-        && resource.data.userId == request.auth.uid;
+    // ---------- personal data (strict isolation) ----------
+    match /personalTransactions/{id} {
+      allow get: if signedIn() && (resource == null || resource.data.userId == uid());
+      allow list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid()
+        && request.resource.data.type in ['income', 'expense'] && validAmount(request.resource.data.amount);
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid()
+        && validAmount(request.resource.data.amount);
+      allow delete: if false;
     }
-
-    // ---------- Notifications ----------
-    match /notifications/{notifId} {
-      allow read: if isSignedIn() && (resource == null || resource.data.recipientId == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.read == false;
-      allow update: if isSignedIn()
-        && resource.data.recipientId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
-      allow delete: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+    match /personalTransactionArchives/{id} {
+      allow get, list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update, delete: if false;
     }
-
-    // ---------- Invite codes (কোড জানলে শুধু একটি ডকুমেন্ট পড়া যায়, লিস্ট করা যায় না) ----------
-    match /groupInvites/{code} {
-      allow get: if isSignedIn();
-      allow list: if false;
-      allow create: if isSignedIn()
-        && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == request.auth.uid;
+    match /categories/{id} {
+      allow get, list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.userId == uid();
+    }
+    match /budgets/{id} {
+      allow get: if signedIn() && (resource == null || resource.data.userId == uid());
+      allow list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();
+      allow delete: if signedIn() && resource.data.userId == uid();
+    }
+    match /recurringTransactions/{id} {
+      allow get, list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();
+      allow delete: if signedIn() && resource.data.userId == uid();
+    }
+    match /savingsGoals/{id} {
+      allow get, list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();
+      allow delete: if false;
+    }
+    match /debts/{id} {
+      allow get, list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid() && validAmount(request.resource.data.totalAmount);
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid()
+        && request.resource.data.totalAmount == resource.data.totalAmount;
+      allow delete: if false;
+    }
+    match /debtPayments/{id} {
+      allow get, list: if signedIn() && resource.data.userId == uid();
+      allow create: if signedIn() && request.resource.data.userId == uid() && validAmount(request.resource.data.amount);
       allow update, delete: if false;
     }
 
-    // ---------- Groups ----------
-    match /groups/{groupId} {
-      allow read: if isGroupMember(groupId);
-      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
-      allow update: if isGroupAdminOrOwner(groupId)
-        && request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if false; // গ্রুপ কখনো হার্ড ডিলিট হবে না
+    // ---------- notifications ----------
+    match /notifications/{id} {
+      allow get: if signedIn() && (resource == null || resource.data.recipientId == uid());
+      allow list: if signedIn() && resource.data.recipientId == uid();
+      allow create: if signedIn() && request.resource.data.senderId == uid();
+      allow update: if signedIn() && resource.data.recipientId == uid() && onlyChanges(['read']);
+      allow delete: if signedIn() && resource.data.recipientId == uid();
     }
 
-    // ---------- Group Members (Composite ID: groupId_userId) ----------
-    match /groupMembers/{memberDocId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid
-        && memberDocId == request.resource.data.groupId + '_' + request.auth.uid
+    // ---------- groups ----------
+    match /groups/{gid} {
+      allow get: if signedIn() && (resource == null || resource.data.ownerId == uid() || isMember(gid));
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.ownerId == uid() && request.resource.data.status == 'active';
+      allow update: if signedIn() && (
+        (isOwner(gid) && onlyChanges(['name', 'description', 'photoURL', 'status', 'updatedAt'])) ||
+        (isAdmin(gid) && onlyChanges(['name', 'description', 'photoURL', 'updatedAt'])));
+      allow delete: if false; // groups are archived, never deleted
+    }
+
+    match /groupMembers/{mid} {
+      allow get: if signedIn() && (resource == null || resource.data.userId == uid() || isMember(resource.data.groupId));
+      allow list: if signedIn() && (resource.data.userId == uid() || isMember(resource.data.groupId));
+      allow create: if signedIn()
+        && mid == request.resource.data.groupId + '_' + request.resource.data.userId
         && request.resource.data.status == 'active'
         && (
-          (request.resource.data.role == 'owner'
-            && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == request.auth.uid)
-          ||
-          (request.resource.data.role == 'member'
-            && get(/databases/$(database)/documents/groupInvites/$(request.resource.data.joinCode)).data.groupId == request.resource.data.groupId)
+          // 1) creator becomes owner of a group they just created
+          (request.resource.data.userId == uid() && request.resource.data.role == 'owner'
+            && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == uid())
+          // 2) owner/admin adds a member after approving a join request
+          || (request.resource.data.role == 'member' && isAdmin(request.resource.data.groupId))
+          // 3) invited user accepts their invitation
+          || (request.resource.data.userId == uid() && request.resource.data.role == 'member'
+            && exists(/databases/$(database)/documents/groupInvitations/$(mid))
+            && get(/databases/$(database)/documents/groupInvitations/$(mid)).data.status == 'pending'
+            && get(/databases/$(database)/documents/groupInvitations/$(mid)).data.inviteeId == uid())
         );
-      allow update: if isSignedIn() && (
-        isGroupOwner(resource.data.groupId)
-        ||
-        (isGroupAdminOrOwner(resource.data.groupId)
-          && resource.data.role == 'member'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt']))
-        ||
-        (resource.data.userId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'joinedAt', 'leftAt', 'name', 'photoURL'])
-          && (request.resource.data.status == 'left' || resource.data.status == 'left'))
-      );
-      allow delete: if false; // সদস্যপদের ইতিহাস সংরক্ষিত (left/removed)
+      allow update: if signedIn()
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.userId == resource.data.userId
+        && (
+          // member leaves (never the owner)
+          (resource.data.userId == uid() && resource.data.status == 'active' && resource.data.role != 'owner'
+            && request.resource.data.role == resource.data.role && request.resource.data.status == 'left')
+          // owner manages other members' role/status
+          || (isOwner(resource.data.groupId) && resource.data.role != 'owner' && request.resource.data.role in ['admin', 'member'])
+          // admin removes / re-activates regular members
+          || (isAdmin(resource.data.groupId) && resource.data.role == 'member' && request.resource.data.role == 'member'
+            && request.resource.data.status in ['removed', 'active'])
+          // previous member accepts a fresh invitation
+          || (resource.data.userId == uid() && request.resource.data.status == 'active' && request.resource.data.role == 'member' && resource.data.role == 'member'
+            && get(/databases/$(database)/documents/groupInvitations/$(mid)).data.status == 'pending'
+            && get(/databases/$(database)/documents/groupInvitations/$(mid)).data.inviteeId == uid())
+        );
+      allow delete: if false; // membership history is kept
     }
 
-    // ---------- Permanent Group Ledger (APPEND-ONLY) ----------
-    match /groupTransactions/{txId} {
-      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
-      allow create: if isGroupMember(request.resource.data.groupId)
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.type in ['deposit', 'expense']
-        && request.resource.data.status == 'active'
-        && request.resource.data.amount > 0;
-      allow update: if isGroupAdminOrOwner(resource.data.groupId)
-        && request.resource.data.groupId == resource.data.groupId;
-      allow delete: if false; // গ্রুপের আর্থিক রেকর্ড কখনো ডিলিট নয়
-    }
-
-    match /groupEditRequests/{reqId} {
-      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
-      allow create: if isGroupMember(request.resource.data.groupId)
-        && request.resource.data.requestedBy == request.auth.uid
-        && request.resource.data.status == 'pending';
-      allow update: if isGroupAdminOrOwner(resource.data.groupId);
+    // Invite code docs (id = code) and user invitations (id = groupId_userId)
+    match /groupInvitations/{iid} {
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.inviteeId == uid();
+      allow create: if signedIn() && (
+        (request.resource.data.type == 'code' && iid == request.resource.data.code
+          && getAfter(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.ownerId == uid())
+        || (request.resource.data.type == 'user' && isAdmin(request.resource.data.groupId)
+          && iid == request.resource.data.groupId + '_' + request.resource.data.inviteeId));
+      allow update: if signedIn() && resource.data.type == 'user' && onlyChanges(['status', 'respondedAt'])
+        && (resource.data.inviteeId == uid() || isAdmin(resource.data.groupId));
       allow delete: if false;
     }
 
-    match /groupReversals/{revId} {
-      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
-      allow create: if isGroupAdminOrOwner(request.resource.data.groupId);
-      allow update, delete: if false; // Immutable
+    match /groupJoinRequests/{rid} {
+      allow get: if signedIn() && (resource == null || resource.data.userId == uid() || isAdmin(resource.data.groupId));
+      allow list: if signedIn() && (resource.data.userId == uid() || isAdmin(resource.data.groupId));
+      allow create: if signedIn() && request.resource.data.userId == uid() && request.resource.data.status == 'pending'
+        && rid == request.resource.data.groupId + '_' + uid();
+      allow update: if signedIn() && (
+        // requester asks again after a previous decision
+        (resource.data.userId == uid() && resource.data.status != 'pending' && request.resource.data.status == 'pending'
+          && request.resource.data.userId == uid() && request.resource.data.groupId == resource.data.groupId)
+        // owner/admin reviews
+        || (isAdmin(resource.data.groupId) && resource.data.status == 'pending'
+          && request.resource.data.status in ['approved', 'rejected']
+          && onlyChanges(['status', 'reviewedBy', 'reviewedAt'])));
+      allow delete: if false;
     }
 
-    match /groupSettlements/{settleId} {
-      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
-      allow create: if isGroupMember(request.resource.data.groupId)
-        && request.resource.data.createdBy == request.auth.uid;
-      allow update, delete: if false; // Immutable
+    // ---------- permanent group ledger: append-only ----------
+    match /groupTransactions/{txId} {
+      allow get: if signedIn() && (resource == null || isMember(resource.data.groupId));
+      allow list: if signedIn() && isMember(resource.data.groupId);
+      allow create: if signedIn()
+        && isMember(request.resource.data.groupId)
+        && groupActive(request.resource.data.groupId)
+        && request.resource.data.createdBy == uid()
+        && validAmount(request.resource.data.amount)
+        && request.resource.data.type in ['deposit', 'expense', 'settlement', 'reversal', 'revision']
+        && (request.resource.data.type in ['deposit', 'expense', 'settlement'] || isAdmin(request.resource.data.groupId));
+      allow update, delete: if false; // never edited or deleted
     }
-
-    match /activityLogs/{logId} {
-      allow read: if isSignedIn() && (resource == null || isGroupMember(resource.data.groupId));
-      allow create: if isGroupMember(request.resource.data.groupId)
-        && request.resource.data.performedBy == request.auth.uid;
-      allow update, delete: if false; // Immutable audit trail
+    match /groupEditRequests/{id} {
+      allow get, list: if signedIn() && isMember(resource.data.groupId);
+      allow create: if signedIn() && isMember(request.resource.data.groupId) && request.resource.data.requestedBy == uid()
+        && request.resource.data.status == 'pending';
+      allow update: if signedIn() && isAdmin(resource.data.groupId) && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected'] && onlyChanges(['status', 'reviewedBy', 'reviewedAt', 'reviewNote']);
+      allow delete: if false;
+    }
+    match /groupReversals/{id} {
+      allow get, list: if signedIn() && isMember(resource.data.groupId);
+      allow create: if signedIn() && isAdmin(request.resource.data.groupId) && request.resource.data.reversedBy == uid();
+      allow update, delete: if false;
+    }
+    match /groupSettlements/{id} {
+      allow get, list: if signedIn() && isMember(resource.data.groupId);
+      allow create: if signedIn() && isMember(request.resource.data.groupId) && request.resource.data.createdBy == uid()
+        && validAmount(request.resource.data.amount);
+      allow update, delete: if false;
+    }
+    match /groupBalanceSnapshots/{id} {
+      allow get, list: if signedIn() && isMember(resource.data.groupId);
+      allow create: if signedIn() && isAdmin(request.resource.data.groupId);
+      allow update, delete: if false;
+    }
+    match /activityLogs/{id} {
+      allow get, list: if signedIn() && isMember(resource.data.groupId);
+      allow create: if signedIn() && request.resource.data.performedBy == uid();
+      allow update, delete: if false;
     }
   }
 }

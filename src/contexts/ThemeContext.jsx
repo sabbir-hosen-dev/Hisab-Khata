@@ -1,44 +1,20 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
-const ThemeContext = createContext();
+const ThemeContext = createContext(null)
+export const useTheme = () => useContext(ThemeContext)
+const read = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
+const write = (k, v) => { try { localStorage.setItem(k, v) } catch { /* storage unavailable */ } }
 
-const read = (key, fallback) => {
-  try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
-
-export const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useState(() => read('hk_theme', 'light'));
-  const [hideBalance, setHideBalance] = useState(() => read('hk_hide_bal', 'false') === 'true');
-
+export function ThemeProvider({ children }) {
+  const [theme, setTheme] = useState(() => read('hk_theme', 'light'))
+  const [hideBalance, setHide] = useState(() => read('hk_hide_bal', 'false') === 'true')
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      localStorage.setItem('hk_theme', theme);
-    } catch {
-      /* ignore */
-    }
-  }, [theme]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('hk_hide_bal', String(hideBalance));
-    } catch {
-      /* ignore */
-    }
-  }, [hideBalance]);
-
-  const toggleTheme = () => setTheme((p) => (p === 'light' ? 'dark' : 'light'));
-  const toggleHideBalance = () => setHideBalance((p) => !p);
-
-  return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, hideBalance, toggleHideBalance }}>
-      {children}
-    </ThemeContext.Provider>
-  );
-};
-
-export const useTheme = () => useContext(ThemeContext);
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#064e3b' : '#059669')
+    write('hk_theme', theme)
+  }, [theme])
+  const toggleTheme = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), [])
+  const toggleHideBalance = useCallback(() => setHide((h) => { write('hk_hide_bal', String(!h)); return !h }), [])
+  const value = useMemo(() => ({ theme, toggleTheme, hideBalance, toggleHideBalance }), [theme, toggleTheme, hideBalance, toggleHideBalance])
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+}

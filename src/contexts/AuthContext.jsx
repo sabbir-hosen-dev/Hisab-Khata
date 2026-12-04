@@ -1,104 +1,85 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  updateProfile,
-  signOut,
-} from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, googleProvider } from '../config/firebase';
+  EmailAuthProvider, GoogleAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged, reauthenticateWithCredential,
+  sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut, updatePassword, updateProfile,
+} from 'firebase/auth'
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import { auth, db, googleProvider } from '../config/firebase'
 
-const AuthContext = createContext();
+const AuthContext = createContext(null)
+export const useAuth = () => useContext(AuthContext)
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [userProfile, setUserProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const skipSync = useRef(false); // রেজিস্ট্রেশনের সময় ডাবল প্রোফাইল তৈরি ঠেকাতে
+const AUTH_ERRORS = {
+  'auth/invalid-credential': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।', 'auth/wrong-password': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।', 'auth/user-not-found': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।',
+  'auth/email-already-in-use': 'এই ইমেইল ইতিমধ্যে ব্যবহৃত হয়েছে।', 'auth/weak-password': 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', 'auth/invalid-email': 'সঠিক ইমেইল দিন।',
+  'auth/network-request-failed': 'Network Error: ইন্টারনেট সংযোগ পরীক্ষা করুন।', 'auth/too-many-requests': 'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+  'auth/popup-closed-by-user': 'সাইন ইন বাতিল করা হয়েছে।', 'auth/cancelled-popup-request': 'সাইন ইন বাতিল করা হয়েছে।', 'auth/requires-recent-login': 'নিরাপত্তার জন্য আবার লগইন করে চেষ্টা করুন।',
+  'auth/unauthorized-domain': 'এই ডোমেইন Firebase Authorized Domains-এ যোগ করা নেই।',
+}
+export const authMessage = (e) => AUTH_ERRORS[e?.code] || e?.message || 'কিছু একটা ভুল হয়েছে।'
 
-  const loadProfile = async (firebaseUser, nameOverride) => {
-    if (!firebaseUser) {
-      setUserProfile(null);
-      return;
-    }
-    const userRef = doc(db, 'users', firebaseUser.uid);
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) {
-      await setDoc(userRef, {
-        userId: firebaseUser.uid,
-        fullName: nameOverride || firebaseUser.displayName || 'ব্যবহারকারী',
-        email: firebaseUser.email || '',
-        photoURL: firebaseUser.photoURL || '',
-        preferredCurrency: 'BDT',
-        currentBalance: 0,
-        totalIncome: 0,
-        totalExpense: 0,
-        totalSavings: 0,
-        createdAt: serverTimestamp(),
-        lastLogin: serverTimestamp(),
-      });
-      const fresh = await getDoc(userRef);
-      setUserProfile({ id: fresh.id, ...fresh.data() });
-    } else {
-      updateDoc(userRef, { lastLogin: serverTimestamp() }).catch(() => {});
-      setUserProfile({ id: snap.id, ...snap.data() });
-    }
-  };
+async function ensureProfile(u, fullNameOverride) {
+  const ref = doc(db, 'users', u.uid)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) {
+    await setDoc(ref, {
+      userId: u.uid, fullName: fullNameOverride || u.displayName || 'ব্যবহারকারী', email: (u.email || '').toLowerCase(), photoURL: u.photoURL || '',
+      preferredTheme: 'light', preferredCurrency: 'BDT', notificationPrefs: { budget: true, savings: true, group: true },
+      createdAt: serverTimestamp(), lastLogin: serverTimestamp(),
+    })
+  } else {
+    await updateDoc(ref, { lastLogin: serverTimestamp() })
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null)
+  const [profile, setProfile] = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => onAuthStateChanged(auth, async (u) => {
+    if (u) { try { await ensureProfile(u) } catch { /* profile listener below reports problems */ } }
+    setUser(u)
+    if (!u) { setProfile(null); setLoading(false) }
+  }), [])
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        if (!skipSync.current) {
-          try {
-            await loadProfile(currentUser);
-          } catch (e) {
-            console.error('প্রোফাইল লোড করা যায়নি', e);
-          }
-        }
-      } else {
-        setUserProfile(null);
-      }
-      setLoading(false);
-    });
-    return unsubscribe;
-  }, []);
+    if (!user) return undefined
+    return onSnapshot(doc(db, 'users', user.uid), (s) => { setProfile(s.exists() ? { id: s.id, ...s.data() } : null); setLoading(false) },
+      () => { setProfile({ id: user.uid, fullName: user.displayName || 'ব্যবহারকারী', email: user.email || '', photoURL: user.photoURL || '' }); setLoading(false) })
+  }, [user])
 
-  const loginWithGoogle = () => signInWithPopup(auth, googleProvider);
-  const loginWithEmail = (email, password) => signInWithEmailAndPassword(auth, email, password);
-
-  const registerWithEmail = async (fullName, email, password) => {
-    skipSync.current = true;
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
-      await updateProfile(cred.user, { displayName: fullName });
-      await loadProfile(cred.user, fullName);
-      return cred;
-    } finally {
-      skipSync.current = false;
+  const loginGoogle = useCallback(async () => {
+    try { await signInWithPopup(auth, googleProvider) } catch (e) {
+      if (e.code === 'auth/popup-blocked') { await signInWithRedirect(auth, googleProvider); return }
+      throw e
     }
-  };
+  }, [])
+  const loginEmail = useCallback((email, pw) => signInWithEmailAndPassword(auth, email.trim(), pw), [])
+  const register = useCallback(async (fullName, email, pw) => {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), pw)
+    await updateProfile(cred.user, { displayName: fullName.trim() })
+    await ensureProfile(cred.user, fullName.trim())
+  }, [])
+  const resetPassword = useCallback((email) => sendPasswordResetEmail(auth, email.trim()), [])
+  const logout = useCallback(() => signOut(auth), [])
+  const updateMyProfile = useCallback(async ({ fullName, photoURL }) => {
+    const u = auth.currentUser
+    await updateProfile(u, { displayName: fullName, photoURL: photoURL || null })
+    await updateDoc(doc(db, 'users', u.uid), { fullName, photoURL: photoURL || '' })
+  }, [])
+  const updatePrefs = useCallback((patch) => updateDoc(doc(db, 'users', auth.currentUser.uid), patch), [])
+  const changePassword = useCallback(async (oldPw, newPw) => {
+    const u = auth.currentUser
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, oldPw))
+    await updatePassword(u, newPw)
+  }, [])
+  const hasPassword = !!user?.providerData?.some((p) => p.providerId === 'password')
+  const isGoogle = !!user?.providerData?.some((p) => p.providerId === GoogleAuthProvider.PROVIDER_ID)
 
-  const resetPassword = (email) => sendPasswordResetEmail(auth, email);
-  const logout = () => signOut(auth);
-
-  // শুধু রিফ্রেশ (lastLogin আবার আপডেট করে না)
-  const refreshProfile = async () => {
-    if (!auth.currentUser) return;
-    const snap = await getDoc(doc(db, 'users', auth.currentUser.uid));
-    if (snap.exists()) setUserProfile({ id: snap.id, ...snap.data() });
-  };
-
-  return (
-    <AuthContext.Provider
-      value={{ user, userProfile, loading, loginWithGoogle, loginWithEmail, registerWithEmail, resetPassword, logout, refreshProfile }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
-};
-
-export const useAuth = () => useContext(AuthContext);
+  const value = useMemo(() => ({
+    user, profile: profile ? { ...profile, userId: user?.uid } : null, loading, hasPassword, isGoogle,
+    loginGoogle, loginEmail, register, resetPassword, logout, updateMyProfile, updatePrefs, changePassword,
+  }), [user, profile, loading, hasPassword, isGoogle, loginGoogle, loginEmail, register, resetPassword, logout, updateMyProfile, updatePrefs, changePassword])
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
