@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  --brand-50: 236 253 245; --brand-100: 209 250 229; --brand-500: 16 185 129; --brand-600: 5 150 105; --brand-700: 4 120 87; --brand-900: 6 78 59;
+  --pad: 1rem;
+}
+html { -webkit-tap-highlight-color: transparent; font-size: 16px; }
+html[data-font='sm'] { font-size: 14.5px; } html[data-font='lg'] { font-size: 17.5px; } html[data-font='xl'] { font-size: 19px; }
+html[data-density='compact'] { --pad: .7rem; }
+html.no-motion *, html.no-motion *::before, html.no-motion *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+body { @apply bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100 font-sans antialiased; overscroll-behavior-y: none; overflow-x: hidden; }
+
+@layer components {
+  .card { @apply rounded-2xl bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-sm; }
+  .input { @apply w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-transparent px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-60; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply bg-brand-600 hover:bg-brand-700 text-white; }
+  .btn-danger { @apply bg-rose-600 hover:bg-rose-700 text-white; }
+  .btn-ghost { @apply border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800; }
+  .sheet-in { animation: sheetIn .18s ease-out; }
+}
+@keyframes sheetIn { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  main { padding: 0 !important; max-width: none !important; }
+  aside, nav, header { display: none !important; }
+  .md\:ps-64 { padding-inline-start: 0 !important; }
+}

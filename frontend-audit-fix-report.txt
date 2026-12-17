@@ -1,0 +1,46 @@
+HISAB KHATA FRONTEND — AUDIT & FIX REPORT
+==========================================
+Coverage: 97/97 auditable files checked
+Deployment Target: Firebase Hosting (Frontend) + https://hisab-khata-backend.onrender.com (Backend)
+Production Build: PASSED (`npm run build` / Vite v5.4.21 — 2274 modules transformed in 7.29s, 0 errors)
+
+ISSUE SUMMARY & STATUS
+----------------------
+CRITICAL (5/5 Addressed):
+- [C-01] Exposed secrets in .env & empty .env.example -> FIXED (.env.example populated with placeholders; .env excluded from ZIP; owner must rotate ImgBB keys manually)
+- [C-02] Missing Firebase Hosting config -> FIXED (added firebase.json with SPA rewrite ** -> /index.html and Cache-Control: no-cache on /sw.js)
+- [C-03] Double /api/api/ URL bug in src/services/api.js -> FIXED (normalized VITE_API_URL stripping trailing slashes and trailing /api)
+- [C-04] CSV/Excel formula injection in src/utils/export.js -> FIXED (sanitized cells starting with =, +, -, @, \t, \r)
+- [C-05] Unvalidated receiptUrl / attachmentUrl / notification links -> FIXED (added src/utils/url.js with safeExternalUrl & safeInternalPath; applied in TxDetails.jsx, GroupTxDetails.jsx, KitabLedgerPage.jsx, NotificationsPage.jsx)
+
+HIGH (16/16 Addressed):
+- [H-01] Missing React ErrorBoundary -> FIXED (added src/components/ui/ErrorBoundary.jsx; wrapped root in App.jsx and <Outlet /> in AppLayout.jsx)
+- [H-02] Service worker offline undefined response in public/sw.js -> FIXED (returns valid 503 Response fallback when offline & uncached)
+- [H-03] useQuery cache races & interval handling in src/lib/query.js -> FIXED (resets state on key change, guards store.set on stale responses, clamps interval >= 5s, resets sync state in clearQueryCache)
+- [H-04] Unclamped auto-sync interval & duplicate /notifications polling -> FIXED (AppLayout.jsx clamps intervalSec >= 5s; TopBar.jsx removes duplicate polling)
+- [H-05] SelectWithOther stripping other_expense/other_income, maxLength mismatch, invalidate('cv') race, & label-vs-ID mismatch -> FIXED (fixed regex, aligned 50-char limit, optimistic added state, label-to-ID resolution in SelectWithOther.jsx)
+- [H-06] Deep-link /join/:code lost across auth -> FIXED (preserved pathname + search + hash safely across ProtectedRoute.jsx, Login.jsx, Register.jsx)
+- [H-07] AuthContext register() race leaving profile.fullName empty -> FIXED (guarded onAuthStateChanged during registration until updateProfile & PATCH /me finish)
+- [H-08] Logout/account-switch cache & localStorage leakage -> FIXED (AuthContext.jsx & AppContext.jsx clear caches and scope hk_ui/app-lock by UID)
+- [H-09] PIN lockout bypassed on page refresh -> FIXED (persisted fails & until timestamp in localStorage scoped by UID in appLock.js & LockContext.jsx)
+- [H-10] /reports missing from mobile navigation -> FIXED (added /reports to mobile bottom nav in AppLayout.jsx)
+
+MEDIUM & LOW (All 19 MEDIUM & 8 LOW Addressed):
+- [M-01 & M-06] Added <ErrorState /> on error && !data in GroupReports.jsx, DataBackup.jsx, Financial.jsx, Security.jsx, PlanPanel.jsx, Home.jsx, KitabLedgerPage.jsx
+- [M-02] Guarded unsafe nested property access in MembersPanel.jsx, GroupOverview.jsx, FriendsPanel.jsx, Profile.jsx, DashboardPrefs.jsx
+- [M-03 & M-07] Added busy guards & clientId idempotency keys in GroupReports.jsx, GroupSettings.jsx, Region.jsx, common.jsx, PlanPanel.jsx, GroupsPage.jsx, AccountsPanel.jsx, DebtPanel.jsx, TxDetails.jsx
+- [M-04] Debounced defaultNote in GroupKitabPrefs.jsx
+- [M-05] Fixed concurrent update() rollback race & synchronous applyAppearance() in AppContext.jsx
+- [M-08] Added strict parseAmount() & isValidDateStr() validation in validators.js, dates.js, TxForm.jsx, TransferForm.jsx, FilterSheet.jsx, AccountsPanel.jsx, DebtPanel.jsx, PlanPanel.jsx, GroupTxForm.jsx, KitabLedgerPage.jsx
+- [M-09] Fixed cache-mutating .sort() in ReportsPage.jsx, ISO YYYY-MM-DD spreadsheet date exports in ReportsPage.jsx / DataBackup.jsx / GroupReports.jsx, and SAR double-space / bn-BD grouping in categories.js & format.js
+- [M-10] Fixed Charts.jsx: unique useId() gradient IDs, dark-mode Tooltip styling, localized Ring %, and firstDayOfWeek in Heatmap
+- [L-01] Prevented modal close while busy in GroupTxDetails.jsx, MembersPanel.jsx, Financial.jsx, TxDetails.jsx, DebtPanel.jsx, Security.jsx, Region.jsx
+- [L-02] Added Escape/ARIA in TopBar.jsx & GroupDetailPage.jsx, RTL chevron mirroring in GroupDetailPage.jsx / KitabLedgerPage.jsx / SettingsPage.jsx, dark-mode offline banner in AppLayout.jsx, removed dead || true in ReportsPage.jsx, added STATUS fallback in DebtPanel.jsx
+
+MANUAL ACTIONS FOR OWNER
+------------------------
+1. Rotate exposed ImgBB API keys in your ImgBB dashboard (do not reuse keys from the old .env).
+2. Create .env.production with VITE_API_URL=https://hisab-khata-backend.onrender.com and your Firebase/ImgBB keys before running `npm run build && firebase deploy`.
+3. Add your Firebase Hosting domain(s) (*.web.app and *.firebaseapp.com) to:
+   - Firebase Console -> Authentication -> Settings -> Authorized domains
+   - Render Backend Environment -> CORS_ORIGINS
